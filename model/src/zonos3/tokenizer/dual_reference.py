@@ -35,9 +35,15 @@ def _dual_entry() -> dict:
     return entries[0]
 
 
+def _codec_device(device: str | None) -> str:
+    """The codec's device with an explicit index (0 when none is given), as set_device requires."""
+    target = torch.device(device or os.environ.get("ZONOS3_AUDIO_CODEC_DEVICE", "cuda:0"))
+    return f"{target.type}:{target.index or 0}"
+
+
 def get_encoder(device: str | None = None):
     """The codec adapter's MossAutoencoder, one per device, loaded on first use."""
-    device = device or os.environ.get("ZONOS3_AUDIO_CODEC_DEVICE", "cuda:0")
+    device = _codec_device(device)
     if device in _ENCODERS:
         return _ENCODERS[device]
     # The codec's Transformers teacher must not pick up the TTS runtime's pinned `kernels` module.
@@ -53,9 +59,10 @@ def get_encoder(device: str | None = None):
     from zonos3.codec.codec_adapter import MossAutoencoder
 
     e = _dual_entry()
-    index = torch.device(device).index or 0
-    previous = torch.cuda.current_device()
-    torch.cuda.set_device(index)
+    accelerator = torch.get_device_module(torch.device(device))
+    index = torch.device(device).index
+    previous = accelerator.current_device()
+    accelerator.set_device(index)
     try:
         encoder = MossAutoencoder(
             SimpleNamespace(
@@ -73,7 +80,7 @@ def get_encoder(device: str | None = None):
             device=device,
         )
     finally:
-        torch.cuda.set_device(previous)
+        accelerator.set_device(previous)
     _ENCODERS[device] = encoder
     return encoder
 
@@ -110,15 +117,17 @@ def encode_dual_reference(
     """Waveform -> int32 codes [frames, 10] for the reference prefix."""
     waveform = prepare_reference(waveform, sample_rate, max_seconds)
     encoder = get_encoder(device)
-    index = torch.device(device or os.environ.get("ZONOS3_AUDIO_CODEC_DEVICE", "cuda:0")).index or 0
-    previous_device = torch.cuda.current_device()
-    previous_stream = torch.cuda.current_stream(previous_device)
-    torch.cuda.set_device(index)
+    target = torch.device(_codec_device(device))
+    accelerator = torch.get_device_module(target)
+    index = target.index
+    previous_device = accelerator.current_device()
+    previous_stream = accelerator.current_stream(previous_device)
+    accelerator.set_device(index)
     try:
         codes = np.asarray(encoder.encode(waveform.numpy(), CODEC_RATE))
     finally:
-        torch.cuda.set_device(previous_device)
-        torch.cuda.set_stream(previous_stream)
+        accelerator.set_device(previous_device)
+        accelerator.set_stream(previous_stream)
     expected = math.ceil(waveform.shape[-1] / HOP)
     if codes.ndim != 2 or codes.shape != (expected, CODEBOOKS):
         raise RuntimeError(f"dual codec returned codes of shape {codes.shape}; expected {(expected, CODEBOOKS)}")

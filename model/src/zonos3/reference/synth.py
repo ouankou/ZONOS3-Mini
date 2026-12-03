@@ -307,15 +307,15 @@ def _reference_codes(ctx: ReferenceContext, req: P.Request, mode: str | None) ->
     if mode != "reference" or not req.speaker_audio_base64:
         return None
     device = torch.device(ctx.device)
-    if device.type != "cuda":
-        raise ValueError("encoding reference audio with the dual codec needs a CUDA device")
+    if device.type not in ("cuda", "xpu"):
+        raise ValueError("encoding reference audio with the dual codec needs a CUDA or XPU device")
     from zonos3.tokenizer.dual_reference import encode_dual_reference
     from zonos3.tts.audio import _decode_audio_bytes
 
     wav, sample_rate = _decode_audio_bytes(decode_base64_blob(req.speaker_audio_base64, "speaker_audio_base64"))
-    index = device.index if device.index is not None else torch.cuda.current_device()
+    index = device.index if device.index is not None else torch.get_device_module(device).current_device()
     return encode_dual_reference(
-        wav, sample_rate, max_seconds=ctx.config.speaker_reference_max_seconds, device=f"cuda:{index}"
+        wav, sample_rate, max_seconds=ctx.config.speaker_reference_max_seconds, device=f"{device.type}:{index}"
     )
 
 

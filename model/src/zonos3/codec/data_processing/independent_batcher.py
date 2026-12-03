@@ -352,7 +352,7 @@ class IndependentBatcher:
         # private device buffer before allowing the next invocation to start.
         device_output = outputs.to(dtype=output_torch_dtype, copy=True)
         if transfer_stream is None:
-            host_output = device_output
+            host_output = device_output.cpu()
             output_ready = None
         else:
             host_output = self.torch.empty(

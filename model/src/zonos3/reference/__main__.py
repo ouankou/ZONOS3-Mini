@@ -39,7 +39,10 @@ def main(argv=None) -> int:
     source.add_argument("--text")
     source.add_argument("--request", help="v2 GenerateRequest JSON file")
     parser.add_argument("-o", "--out", help="output WAV")
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument(
+        "--device",
+        default="cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu",
+    )
     parser.add_argument("--dtype", choices=("f32", "bf16"), default="f32")
     parser.add_argument("--steer-bundle")
     parser.add_argument("--accent-adapters")

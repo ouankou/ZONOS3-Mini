@@ -40,9 +40,10 @@ class MossAutoencoder:
         torch.backends.cuda.matmul.allow_tf32 = False
         torch.backends.cudnn.allow_tf32 = False
         self.device = torch.device(device)
-        if self.device.type != "cuda":
+        if self.device.type not in ("cuda", "xpu"):
             raise RuntimeError("Production encoding requires an allocated GPU")
-        torch.cuda.set_device(self.device)
+        self.accelerator = torch.get_device_module(self.device)
+        self.accelerator.set_device(self.device)
         self.receipt = {
             "step": step,
             "codebook_sizes": list(codebook_sizes),
@@ -86,7 +87,7 @@ class MossAutoencoder:
         self.context_seconds = args.hybrid_context_seconds
         self.execution = (
             "cuda_graph_acoustic_encoder_native_ssl_and_dual_rvq"
-            if args.hybrid_cuda_graph
+            if args.hybrid_cuda_graph and self.device.type == "cuda"
             else "eager_native_ssl_and_dual_rvq"
         )
         self.packer = IndependentBatcher(
@@ -141,7 +142,7 @@ class MossAutoencoder:
             "teacher_layer": 16,
             "batch_size": self.batch_size,
             "chunk_seconds": self.chunk_seconds,
-            "peak_gib": torch.cuda.max_memory_allocated() / 1024**3,
+            "peak_gib": self.accelerator.max_memory_allocated() / 1024**3,
         }
         print(json.dumps(report), flush=True)
 
@@ -150,13 +151,13 @@ class MossAutoencoder:
         return packed[:, 1:2].reshape(b, 1, -1, 2944)[..., :2940].reshape(b, 1, -1)
 
     def _encoder(self, audio):
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast(self.device.type, dtype=torch.bfloat16):
             return self.model.encoder(audio)
 
     def _dual(self, packed, optimized):
         # Uses the exact CPU feature preprocessor and frozen teacher from training.
         audio = packed[:, 0:1].contiguous()
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast(self.device.type, dtype=torch.bfloat16):
             ssl = extract_ssl(self._external(packed), self.teacher)
             latent = self.optimized(audio) if optimized and self.optimized is not None else self.model.encoder(audio)
             result = self.model.quantize_dual(latent, ssl)

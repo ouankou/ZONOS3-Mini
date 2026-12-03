@@ -256,6 +256,21 @@ uv run python -m zonos3.reference --model hf://Zyphra/ZONOS3-Mini/lm/zonos3_mini
   --text "Hello from the reference." -o ref.wav --device cuda
 ```
 
+On an Intel GPU, run it from an environment with PyTorch's XPU wheels; `uv run` would sync the workspace's CUDA wheels
+instead. `--device` defaults to `xpu` when no CUDA device is present:
+
+```bash
+git submodule update --init third_party/fusealign-multilingual
+uv venv .venv-xpu --python 3.12
+uv pip install --python .venv-xpu torch==2.9.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/xpu
+uv pip install --python .venv-xpu -e third_party/fusealign-multilingual -e model
+.venv-xpu/bin/python -m zonos3.reference --model hf://Zyphra/ZONOS3-Mini/lm/zonos3_mini \
+  --text "Hello from the reference." -o ref.wav --device xpu
+```
+
+Raw-reference cloning (`speaker_mode: reference`) encodes the clip with the dual codec, which needs a CUDA or XPU
+device.
+
 `--request req.json` takes a v2 `GenerateRequest` instead of `--text`. GGUF files for the ggml server are built from
 the same modules with `uv run --package zonos3-tools python tools/convert_gguf.py <subcommand>` (`--help` lists them).
 Lingua training checkpoints are converted with `tools/convert_lingua_checkpoint.py`.
